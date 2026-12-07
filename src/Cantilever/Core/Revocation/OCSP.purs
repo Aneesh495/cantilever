@@ -265,12 +265,12 @@ encodeOCSPResponseDER = case _ of
             algOidAst = ASN1 (makeUniversalTag 6 Primitive) (ASN1OID algArcs)
             nullAst = ASN1 (makeUniversalTag 5 Primitive) ASN1Null
             algSeq = ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence [algOidAst, nullAst])
-            tbsAst = case decodeDER basic.tbsResponseData.rawDer of
-              Just { element } -> element
-              Nothing -> ASN1 (makeUniversalTag 16 Constructed) (ASN1Raw basic.tbsResponseData.rawDer)
             sigAst = ASN1 (makeUniversalTag 3 Primitive) (ASN1BitString 0 basic.signature)
-            basicItems = [tbsAst, algSeq, sigAst]
-            basicSeq = ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence basicItems)
+            -- Embed the signed tbsResponseData bytes verbatim. Re-decoding and re-encoding
+            -- them is not lossless (a multi-element [1] RevokedInfo with a revocationReason
+            -- decodes to its first element only), which would invalidate the signature.
+            basicContent = basic.tbsResponseData.rawDer <> encodeDER algSeq <> encodeDER sigAst
+            basicSeq = ASN1 (makeUniversalTag 16 Constructed) (ASN1Raw basicContent)
             basicDer = encodeDER basicSeq
 
             -- responseType id-pkix-ocsp-basic: 1.3.6.1.5.5.7.48.1.1
