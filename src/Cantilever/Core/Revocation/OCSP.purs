@@ -41,7 +41,7 @@ import Cantilever.Core.Revocation.Types
   , crlReasonToInt
   , ocspResponseStatusToInt
   )
-import Cantilever.Core.X509.Extensions (Extension, encodeExtensionAst)
+import Cantilever.Core.X509.Extensions (Extension, decodeExtensionAst, encodeExtensionAst)
 import Cantilever.Core.X509.Name (encodeDNAst)
 import Cantilever.Core.X509.Types (Certificate)
 import Cantilever.Core.X509.Validity (TimeValue)
@@ -94,9 +94,12 @@ parseOCSPRequestDER derBytes =
                 Just (ASN1 _ (ASN1Sequence reqs)) -> reqs
                 _ -> []
               parsedList = parseReqList requestList
+              requestExts = case find isRequestExtensions tbsItems of
+                Just (ASN1 _ (ASN1ContextExplicit 2 (ASN1 _ (ASN1Sequence exts)))) -> mapMaybe decodeExtensionAst exts
+                _ -> []
           in Right
             { requestList: parsedList
-            , requestExtensions: []
+            , requestExtensions: requestExts
             , rawDer: derBytes
             }
         _ ->
@@ -106,6 +109,10 @@ parseOCSPRequestDER derBytes =
   where
   parseReqList elements =
     mapMaybe parseSingleReq elements
+
+  isRequestExtensions = case _ of
+    ASN1 _ (ASN1ContextExplicit 2 _) -> true
+    _ -> false
 
   isUniversalSequence = case _ of
     ASN1 _ (ASN1Sequence _) -> true
