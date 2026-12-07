@@ -65,11 +65,11 @@ defaultCRLConfig issuer now crlNum =
   , additionalExts: []
   }
 
--- | Encodes CRL Reason extension to an ASN.1 Extension structure.
+-- | Encodes CRL Reason extension (OID 2.5.29.21) to an ASN.1 Extension structure.
 encodeCRLReasonExt :: CRLReason -> Extension
 encodeCRLReasonExt reason =
   let
-    oid = OID [85, 29, 21]
+    oid = OID [2, 5, 29, 21]
     enumVal = crlReasonToInt reason
     derOctets = encodeDER (ASN1 (makeUniversalTag 10 Primitive) (ASN1Integer (BigInt.fromInt enumVal)))
   in
@@ -82,7 +82,7 @@ encodeCRLReasonExt reason =
 encodeCRLNumberExt :: BigInt -> Extension
 encodeCRLNumberExt num =
   let
-    oid = OID [85, 29, 20]
+    oid = OID [2, 5, 29, 20]
     derOctets = encodeDER (ASN1 (makeUniversalTag 2 Primitive) (ASN1Integer num))
   in
     { oid
@@ -96,7 +96,10 @@ encodeRevokedEntryAst entry =
   let
     serialAst = ASN1 (makeUniversalTag 2 Primitive) (ASN1Integer entry.userCertificate)
     dateAst = encodeTimeValue entry.revocationDate
-    items = [serialAst, dateAst]
+    -- crlEntryExtensions (e.g. reasonCode) is an optional trailing SEQUENCE OF Extension.
+    items = case uncons entry.crlEntryExtensions of
+      Nothing -> [serialAst, dateAst]
+      Just _ -> [serialAst, dateAst, ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence (map encodeExtensionAst entry.crlEntryExtensions))]
   in
     ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence items)
 

@@ -14,6 +14,7 @@ import Test.Cantilever.ASN1Spec (runASN1Tests)
 import Test.Cantilever.CTSpec (runCTTests)
 import Test.Cantilever.CryptoSpec (runCryptoTests)
 import Test.Cantilever.PathValidationSpec (runPathValidationTests)
+import Test.Cantilever.RevocationSpec (runRevocationTests)
 import Test.Cantilever.X509Spec (runX509Tests)
 
 main :: Effect Unit
@@ -28,6 +29,7 @@ main = do
   runPathValidationTests
   runACMETests
   runCTTests
+  runRevocationTests
 
   log "\n================================================================================"
   log "  ALL TEST SUITES PASSED (100% SUCCESS)"
