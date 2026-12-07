@@ -18,7 +18,9 @@ module Cantilever.Core.Revocation.Store
 
 import Prelude
 
+import Cantilever.Core.ASN1.DER (decodeDER)
 import Cantilever.Core.ASN1.OID (OID(..))
+import Cantilever.Core.ASN1.Types (ASN1(..), ASN1Value(..))
 import Cantilever.Core.Crypto.BigInt (BigInt, toString)
 import Cantilever.Core.Crypto.Key (PrivateKey)
 import Cantilever.Core.Crypto.Signature (SignatureAlgorithm)
@@ -42,11 +44,13 @@ import Cantilever.Core.Revocation.Types
   , ResponderId(..)
   , RevokedCertificateEntry
   , SingleResponse
+  , crlReasonFromInt
   )
+import Cantilever.Core.X509.Extensions (ExtensionValue(..))
 import Cantilever.Core.X509.Name (DistinguishedName)
 import Cantilever.Core.X509.Types (Certificate)
 import Cantilever.Core.X509.Validity (TimeValue)
-import Data.Array (fromFoldable)
+import Data.Array (findMap, fromFoldable)
 import Data.Map (Map)
 import Data.Map as Map
 import Data.Maybe (Maybe(..))
@@ -99,6 +103,16 @@ allRevocations :: RevocationStore -> Array RevokedCertificateEntry
 allRevocations store =
   fromFoldable (Map.values store.entries)
 
+-- | Recovers the CRLReason recorded in an entry's reasonCode extension (OID 2.5.29.21).
+entryRevocationReason :: RevokedCertificateEntry -> Maybe CRLReason
+entryRevocationReason entry = findMap reasonOf entry.crlEntryExtensions
+  where
+  reasonOf ext = case ext.oid, ext.value of
+    OID [ 2, 5, 29, 21 ], RawExtension der -> case decodeDER der of
+      Just { element: ASN1 _ (ASN1Raw [ n ]) } -> crlReasonFromInt n
+      _ -> Nothing
+    _, _ -> Nothing
+
 -- | Builds and signs a fresh CRL containing all revoked entries in this store.
 generateCRLFromStore
   :: RevocationStore
@@ -144,7 +158,7 @@ processOCSPRequest store caCert privKey req now nextUp =
           Just revEntry ->
             CertStatusRevoked
               { revocationTime: revEntry.revocationDate
-              , revocationReason: Nothing
+              , revocationReason: entryRevocationReason revEntry
               }
           Nothing ->
             CertStatusGood
