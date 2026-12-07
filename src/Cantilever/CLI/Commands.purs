@@ -25,7 +25,7 @@ import Cantilever.Core.Crypto.Signature (SignatureAlgorithm(..))
 import Cantilever.Core.Path.Types (ValidationResult(..), defaultValidationConfig)
 import Cantilever.Core.Path.Validator (validateCertificate)
 import Cantilever.Core.Revocation.CRL (encodeCRLToPEM)
-import Cantilever.Core.Revocation.Store (emptyRevocationStore, generateCRLFromStore, recordRevocation)
+import Cantilever.Core.Revocation.Store (emptyRevocationStore, generateCurrentCRL, recordRevocation)
 import Cantilever.Core.X509.CSR (getCsrSANs, parseCSRPEM, verifyCSRSignature)
 import Cantilever.Core.X509.Name (DistinguishedName(..), commonName, country, formatDN, organization, parseDN)
 import Cantilever.Core.X509.Parser (parseCertificatePEM)
@@ -198,7 +198,7 @@ executeCommand = case _ of
                     fail "[ERROR] --ca-key does not match the public key in --ca-cert"
                 | otherwise -> do
                     let caPrivateKey = { algorithm: RSA2048, rawPkcs8: pkcs8 }
-                        crl = generateCRLFromStore store1 caCertificate.tbsCertificate.subject nowTv Nothing (BigInt.fromInt 1) caPrivateKey RsaSha256
+                        crl = generateCurrentCRL store1 caCertificate.tbsCertificate.subject nowSec caPrivateKey RsaSha256
                     if null crl.signatureValue then
                       fail "[ERROR] Failed to sign CRL with --ca-key"
                     else do

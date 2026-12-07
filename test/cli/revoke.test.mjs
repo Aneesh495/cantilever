@@ -54,3 +54,22 @@ test("revoke refuses a non-RSA or non-key file", () => {
   assert.equal(run("revoke", "--ca-key", "ec.key", "--ca-cert", "pki-a/intermediate_ca.crt", "--serial", "1").status, 1);
   assert.equal(run("revoke", "--ca-key", "pki-a/intermediate_ca.crt", "--ca-cert", "pki-a/intermediate_ca.crt", "--serial", "1").status, 1);
 });
+
+// RFC 5280: conforming issuers set nextUpdate (5.1.2.5) and use a
+// monotonically increasing cRLNumber (5.2.3). Previously nextUpdate was
+// omitted and every CRL was number 1.
+test("revoke sets nextUpdate and an increasing cRLNumber", { skip: !haveOpenssl && "openssl not installed" }, () => {
+  const before = Math.floor(Date.now() / 1000);
+  const r = run("revoke", "--ca-key", "pki-a/intermediate_ca.key", "--ca-cert", "pki-a/intermediate_ca.crt",
+    "--serial", "77", "--out-crl", "meta.crl");
+  assert.equal(r.status, 0, r.out);
+  const t = spawnSync("openssl", ["crl", "-in", "meta.crl", "-noout", "-lastupdate", "-nextupdate", "-crlnumber"], { cwd: work, encoding: "utf8" });
+  assert.equal(t.status, 0, t.stderr);
+  const last = /lastUpdate=(.*)/.exec(t.stdout);
+  const next = /nextUpdate=(.*)/.exec(t.stdout);
+  assert.ok(next && next[1] !== "NONE", `nextUpdate missing:\n${t.stdout}`);
+  const days = (Date.parse(next[1]) - Date.parse(last[1])) / 86400000;
+  assert.equal(days, 7, t.stdout);
+  const num = parseInt(/crlNumber=(?:0x)?([0-9A-Fa-f]+)/.exec(t.stdout)[1], 16);
+  assert.ok(num >= before, `crlNumber ${num} should be the issuance time (>= ${before})`);
+});
