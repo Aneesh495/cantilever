@@ -29,3 +29,9 @@ export function getHighResTimeMs() {
   const hr = process.hrtime();
   return hr[0] * 1000 + hr[1] / 1000000;
 }
+
+export function setExitCode(code) {
+  return function() {
+    process.exitCode = code;
+  };
+}
