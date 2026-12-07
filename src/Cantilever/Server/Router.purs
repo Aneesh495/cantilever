@@ -28,7 +28,7 @@ import Cantilever.Core.Revocation.CRL (encodeCRLToDER)
 import Cantilever.Core.Revocation.OCSP (encodeOCSPResponseDER, parseOCSPRequestDER)
 import Cantilever.Core.Revocation.Store (RevocationStore, emptyRevocationStore, generateCRLFromStore, processOCSPRequest)
 import Cantilever.Core.X509.Name (DistinguishedName(..), commonName, country, organization)
-import Cantilever.Core.X509.Validity (validityFromSeconds)
+import Cantilever.Core.X509.Validity (formatTimeValue, nowEpochSeconds, validityFromSeconds)
 import Cantilever.Server.HTTP (HttpRequest, HttpResponse, defaultResponse, derResponse, jsonResponse, pemResponse, problemResponse, textResponse)
 import Cantilever.Server.Metrics (MetricsState, incHttpRequests, incOcspRequests, initMetrics, renderPrometheusMetrics)
 import Data.Array (uncons)
@@ -150,14 +150,18 @@ dispatchRequest state req = do
 
     -- CRL Distribution endpoints
     "GET", "/crl/root.crl" ->
-      let crl = generateCRLFromStore state.revocationStore state.chain.rootCA.certificate.tbsCertificate.subject { timeString: "2026-01-01T00:00:00Z", isUtcTime: true, epochSeconds: 1735689600 } Nothing (BigInt.fromInt 1) state.chain.rootCA.keyPair.privateKey RsaSha256
-          der = encodeCRLToDER crl
-      in pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
+      do
+        nowSec <- nowEpochSeconds
+        let crl = generateCRLFromStore state.revocationStore state.chain.rootCA.certificate.tbsCertificate.subject (formatTimeValue nowSec) Nothing (BigInt.fromInt 1) state.chain.rootCA.keyPair.privateKey RsaSha256
+            der = encodeCRLToDER crl
+        pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
 
     "GET", "/crl/intermediate.crl" ->
-      let crl = generateCRLFromStore state.revocationStore state.chain.intermediateCA.certificate.tbsCertificate.subject { timeString: "2026-01-01T00:00:00Z", isUtcTime: true, epochSeconds: 1735689600 } Nothing (BigInt.fromInt 1) state.chain.intermediateCA.keyPair.privateKey RsaSha256
-          der = encodeCRLToDER crl
-      in pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
+      do
+        nowSec <- nowEpochSeconds
+        let crl = generateCRLFromStore state.revocationStore state.chain.intermediateCA.certificate.tbsCertificate.subject (formatTimeValue nowSec) Nothing (BigInt.fromInt 1) state.chain.intermediateCA.keyPair.privateKey RsaSha256
+            der = encodeCRLToDER crl
+        pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
 
     -- RFC 6960 OCSP Responder
     "POST", "/ocsp" ->

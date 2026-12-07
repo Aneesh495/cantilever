@@ -29,7 +29,7 @@ import Cantilever.Core.Revocation.Store (emptyRevocationStore, generateCRLFromSt
 import Cantilever.Core.X509.CSR (getCsrSANs, parseCSRPEM, verifyCSRSignature)
 import Cantilever.Core.X509.Name (DistinguishedName(..), commonName, country, formatDN, organization, parseDN)
 import Cantilever.Core.X509.Parser (parseCertificatePEM)
-import Cantilever.Core.X509.Validity (nowEpochSeconds)
+import Cantilever.Core.X509.Validity (formatTimeValue, nowEpochSeconds)
 import Cantilever.Server.HTTP (startHttpServer)
 import Cantilever.Server.Router (dispatchRequest, initServerState)
 import Data.Array (foldl, length, mapMaybe, range)
@@ -180,7 +180,8 @@ executeCommand = case _ of
     case parseCertificatePEM caCertPem of
       Nothing -> fail "[ERROR] Failed to parse CA certificate"
       Just caCertificate -> do
-        let nowTv = { timeString: "2026-01-01T00:00:00Z", isUtcTime: true, epochSeconds: 1735689600 }
+        nowSec <- nowEpochSeconds
+        let nowTv = formatTimeValue nowSec
             store0 = emptyRevocationStore
             store1 = recordRevocation store0 serial nowTv reason
 
