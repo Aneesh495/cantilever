@@ -10,6 +10,7 @@
   "scripts": {
     "build": "spago build",
     "test": "spago test",
+    "test:cli": "spago build && node --test test/cli/*.test.mjs",
     "bundle": "spago bundle --module Cantilever.Main --outfile dist/cantilever.js --platform node",
     "start": "node bin/cantilever.js server start",
     "format": "purs-tidy format-in-place 'src/**/*.purs' 'test/**/*.purs'",
