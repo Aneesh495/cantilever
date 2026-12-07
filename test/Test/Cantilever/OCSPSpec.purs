@@ -12,10 +12,10 @@ import Cantilever.Core.ASN1.Types (ASN1(..), ASN1Value(..), TagForm(..), makeCon
 import Cantilever.Core.Crypto.BigInt as BigInt
 import Cantilever.Core.Revocation.OCSP (encodeOCSPResponseDER, parseOCSPRequestDER)
 import Cantilever.Core.Revocation.Store (emptyRevocationStore, processOCSPRequest, recordRevocation)
-import Cantilever.Core.Revocation.Types (CRLReason(..))
+import Cantilever.Core.Revocation.Types (CRLReason(..), OCSPResponse(..))
 import Cantilever.Core.X509.Validity (formatTimeValue)
 import Cantilever.Server.Router (initServerState)
-import Data.Array (index, length, replicate)
+import Data.Array (any, drop, index, length, range, replicate, take)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Effect (Effect)
@@ -25,6 +25,7 @@ runOCSPTests :: Effect Unit
 runOCSPTests = runTestSuite "RFC 6960 OCSP Responder" do
   testParseStandardRequest
   testResponseTimesAndStatus
+  testRevokedReasonSurvivesEncoding
 
 sq :: Array ASN1 -> ASN1
 sq xs = ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence xs)
@@ -102,3 +103,33 @@ testResponseTimesAndStatus = do
             Just (ASN1 _ (ASN1ContextExplicit 1 el)) -> generalizedTime (Just el)
             _ -> Nothing
       assertEq "revocationTime is GeneralizedTime" (Just "20251206054640Z") revTime
+
+-- | The OCTET STRING payload (BasicOCSPResponse DER) of an encoded OCSPResponse.
+basicResponseDer :: Array Int -> Array Int
+basicResponseDer der = case decodeDER der of
+  Just { element: ASN1 _ (ASN1Sequence [ _, ASN1 _ (ASN1ContextExplicit 0 (ASN1 _ (ASN1Sequence [ _, ASN1 _ (ASN1OctetString basicDer) ]))) ]) } -> basicDer
+  _ -> []
+
+containsBytes :: Array Int -> Array Int -> Boolean
+containsBytes needle hay =
+  any (\i -> take (length needle) (drop i hay) == needle) (range 0 (length hay - length needle))
+
+-- | A revoked response must carry the stored CRLReason ([0] EXPLICIT ENUMERATED keyCompromise(1)),
+-- | and the emitted ResponseData must be exactly the bytes that were signed.
+testRevokedReasonSurvivesEncoding :: Effect Unit
+testRevokedReasonSurvivesEncoding = do
+  state <- initServerState
+  let store = recordRevocation emptyRevocationStore (BigInt.fromInt 4242) (formatTimeValue 1765000000) KeyCompromise
+      now = formatTimeValue 1765100000
+      reasonBytes = [ 0xA0, 0x03, 0x0A, 0x01, 0x01 ]
+  case parseOCSPRequestDER (standardRequest false 4242) of
+    Left err -> assert ("Standard OCSP request parses: " <> err) false
+    Right req -> do
+      let resp = processOCSPRequest store state.chain.intermediateCA.certificate state.chain.intermediateCA.keyPair.privateKey req now Nothing
+          basicDer = basicResponseDer (encodeOCSPResponseDER resp)
+      case resp of
+        OCSPResponseBasic _ (Just basic) -> do
+          let signed = basic.tbsResponseData.rawDer
+          assert "Signed ResponseData carries revocationReason keyCompromise" (containsBytes reasonBytes signed)
+          assert "Encoded BasicOCSPResponse embeds the signed ResponseData verbatim" (containsBytes signed basicDer)
+        _ -> assert "Revoked lookup yields a BasicOCSPResponse" false
