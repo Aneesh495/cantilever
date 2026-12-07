@@ -45,9 +45,11 @@ import Cantilever.Core.X509.Extensions (Extension, encodeExtensionAst)
 import Cantilever.Core.X509.Name (encodeDNAst)
 import Cantilever.Core.X509.Types (Certificate)
 import Cantilever.Core.X509.Validity (TimeValue)
-import Data.Array (head, mapMaybe, uncons)
+import Data.Array (find, head, mapMaybe, uncons)
 import Data.Either (Either(..))
+import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe)
+import Data.String as String
 
 -- | An item in the OCSP request list.
 type RequestItem =
@@ -84,9 +86,14 @@ parseOCSPRequestDER derBytes =
     Nothing -> Left "Failed to parse OCSPRequest ASN.1 structure"
     Just { element: ASN1 _ (ASN1Sequence items) } ->
       case head items of
-        Just (ASN1 _ (ASN1Sequence reqItems)) ->
-          -- TBSRequest
-          let parsedList = parseReqList reqItems
+        Just (ASN1 _ (ASN1Sequence tbsItems)) ->
+          -- TBSRequest ::= SEQUENCE { version [0] EXPLICIT DEFAULT v1, requestorName [1] OPTIONAL,
+          --                           requestList SEQUENCE OF Request, requestExtensions [2] OPTIONAL }
+          -- The requestList is the only untagged SEQUENCE among the TBSRequest fields.
+          let requestList = case find isUniversalSequence tbsItems of
+                Just (ASN1 _ (ASN1Sequence reqs)) -> reqs
+                _ -> []
+              parsedList = parseReqList requestList
           in Right
             { requestList: parsedList
             , requestExtensions: []
@@ -99,6 +106,10 @@ parseOCSPRequestDER derBytes =
   where
   parseReqList elements =
     mapMaybe parseSingleReq elements
+
+  isUniversalSequence = case _ of
+    ASN1 _ (ASN1Sequence _) -> true
+    _ -> false
 
   parseSingleReq (ASN1 _ (ASN1Sequence [certIdAst])) =
     parseCertId certIdAst <#> \cid -> { reqCert: cid, singleRequestExtensions: [] }
@@ -119,9 +130,20 @@ parseOCSPRequestDER derBytes =
   parseCertId _ = Nothing
 
 -- | Encodes a TimeValue into an ASN.1 GeneralizedTime AST for OCSP.
+-- | RFC 6960 times are always GeneralizedTime (YYYYMMDDHHMMSSZ), so a UTCTime
+-- | value (YYMMDDHHMMSSZ, as produced by formatTimeValue before 2050) gets its
+-- | century prepended using the RFC 5280 UTCTime pivot (YY >= 50 is 19YY).
 encodeOcspTime :: TimeValue -> ASN1
 encodeOcspTime tv =
-  ASN1 (makeUniversalTag 24 Primitive) (ASN1GeneralizedTime tv.timeString)
+  ASN1 (makeUniversalTag 24 Primitive) (ASN1GeneralizedTime (toGeneralizedTime tv))
+
+toGeneralizedTime :: TimeValue -> String
+toGeneralizedTime tv
+  | tv.isUtcTime && String.length tv.timeString == 13 =
+      case Int.fromString (String.take 2 tv.timeString) of
+        Just yy | yy >= 50 -> "19" <> tv.timeString
+        _ -> "20" <> tv.timeString
+  | otherwise = tv.timeString
 
 -- | Encodes CertID into ASN.1 AST.
 encodeCertIdAst :: CertID -> ASN1

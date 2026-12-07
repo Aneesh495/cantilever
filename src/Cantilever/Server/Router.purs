@@ -168,12 +168,13 @@ dispatchRequest state req = do
       case parseOCSPRequestDER req.bodyBytes of
         Left err ->
           pure { state: recordReq state method path 400, response: problemResponse { problemType: Malformed, title: "Malformed OCSP Request", status: 400, detail: err, instanceUrl: Nothing } }
-        Right ocspReq ->
-          let nowTv = { timeString: "2026-01-01T00:00:00Z", isUtcTime: true, epochSeconds: 1735689600 }
+        Right ocspReq -> do
+          nowSec <- nowEpochSeconds
+          let nowTv = formatTimeValue nowSec
               ocspResp = processOCSPRequest state.revocationStore state.chain.intermediateCA.certificate state.chain.intermediateCA.keyPair.privateKey ocspReq nowTv Nothing
               der = encodeOCSPResponseDER ocspResp
               st1 = state { metrics = incOcspRequests state.metrics "successful" }
-          in pure { state: recordReq st1 method path 200, response: derResponse 200 "application/ocsp-response" der }
+          pure { state: recordReq st1 method path 200, response: derResponse 200 "application/ocsp-response" der }
 
     -- Prometheus Metrics
     "GET", "/metrics" ->
