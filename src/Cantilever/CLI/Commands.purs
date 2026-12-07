@@ -44,6 +44,13 @@ foreign import readFileSyncUtf8 :: String -> Effect String
 foreign import writeFileSyncUtf8 :: String -> String -> Effect Unit
 foreign import fileExistsSync :: String -> Effect Boolean
 foreign import getHighResTimeMs :: Effect Number
+foreign import setExitCode :: Int -> Effect Unit
+
+-- | Logs an error line and marks the process as failed (exit status 1).
+fail :: String -> Effect Unit
+fail msg = do
+  log msg
+  setExitCode 1
 
 -- | Executes a parsed CLI command.
 executeCommand :: CLICommand -> Effect Unit
@@ -54,6 +61,10 @@ executeCommand = case _ of
 
   CmdHelp maybeUnknown -> do
     log (renderUsageHelp maybeUnknown)
+    -- An unknown command or malformed arguments is a usage error.
+    case maybeUnknown of
+      Just _ -> setExitCode 2
+      Nothing -> pure unit
 
   CmdServer { port, host } -> do
     log "================================================================================"
@@ -83,10 +94,10 @@ executeCommand = case _ of
         interDn = fromMaybe (DistinguishedName [ commonName "Cantilever Authority G1", organization "Cantilever Intermediate CA", country "US" ]) (parseDN interSubject)
 
     case initRootCA rootDn rootKeys 3650 "http://localhost:8080/crl/root.crl" "http://localhost:8080/ocsp" of
-      Nothing -> log "[ERROR] Failed to construct self-signed Root CA"
+      Nothing -> fail "[ERROR] Failed to construct self-signed Root CA"
       Just rootCA -> do
         case issueIntermediateCA rootCA interDn interKeys 1825 (Just 0) "http://localhost:8080/crl/intermediate.crl" "http://localhost:8080/ocsp" of
-          Nothing -> log "[ERROR] Failed to construct Intermediate CA"
+          Nothing -> fail "[ERROR] Failed to construct Intermediate CA"
           Just { intermediateCA } -> do
             let rootCertPem = formatCertificatePEM rootCA.certificate.rawDer
                 interCertPem = formatCertificatePEM intermediateCA.certificate.rawDer
@@ -125,14 +136,14 @@ executeCommand = case _ of
             log $ "  Reason: " <> show error
             log "  Audit Verification Log:"
             _ <- traverse (\step -> log $ "    " <> (if step.passed then "✓ " else "✗ ") <> step.stepDescription) auditLog
-            pure unit
-      Nothing, _ -> log "[ERROR] Failed to parse root certificate"
-      _, Nothing -> log "[ERROR] Failed to parse leaf certificate"
+            setExitCode 1
+      Nothing, _ -> fail "[ERROR] Failed to parse root certificate"
+      _, Nothing -> fail "[ERROR] Failed to parse leaf certificate"
 
   CmdInspectCert { certPath } -> do
     pemStr <- readFileSyncUtf8 certPath
     case parseCertificatePEM pemStr of
-      Nothing -> log "[ERROR] Failed to parse certificate"
+      Nothing -> fail "[ERROR] Failed to parse certificate"
       Just cert -> do
         log "================================================================================"
         log "  X.509 v3 CERTIFICATE INSPECTION"
@@ -151,7 +162,7 @@ executeCommand = case _ of
   CmdInspectCsr { csrPath } -> do
     pemStr <- readFileSyncUtf8 csrPath
     case parseCSRPEM pemStr of
-      Nothing -> log "[ERROR] Failed to parse CSR"
+      Nothing -> fail "[ERROR] Failed to parse CSR"
       Just csr -> do
         let sigValid = verifyCSRSignature csr
             sans = getCsrSANs csr
@@ -161,12 +172,13 @@ executeCommand = case _ of
         log $ "Subject:         " <> formatDN csr.certificationRequestInfo.subject
         log $ "Proof-of-Poss:   " <> (if sigValid then "VALID (Signature verified)" else "INVALID")
         log $ "Requested SANs:  " <> show sans
+        unless sigValid (setExitCode 1)
 
   CmdRevoke { caKey: _, caCert, serial, reason, outCrl } -> do
     log $ "[REVOKE] Recording revocation for serial " <> BigInt.toString serial <> "..."
     caCertPem <- readFileSyncUtf8 caCert
     case parseCertificatePEM caCertPem of
-      Nothing -> log "[ERROR] Failed to parse CA certificate"
+      Nothing -> fail "[ERROR] Failed to parse CA certificate"
       Just caCertificate -> do
         let nowTv = { timeString: "2026-01-01T00:00:00Z", isUtcTime: true, epochSeconds: 1735689600 }
             store0 = emptyRevocationStore
