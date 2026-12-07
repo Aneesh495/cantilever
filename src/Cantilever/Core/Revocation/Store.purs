@@ -50,7 +50,7 @@ import Cantilever.Core.X509.Extensions (ExtensionValue(..))
 import Cantilever.Core.X509.Name (DistinguishedName)
 import Cantilever.Core.X509.Types (Certificate)
 import Cantilever.Core.X509.Validity (TimeValue)
-import Data.Array (findMap, fromFoldable)
+import Data.Array (filter, findMap, fromFoldable)
 import Data.Map (Map)
 import Data.Map as Map
 import Data.Maybe (Maybe(..))
@@ -172,6 +172,9 @@ processOCSPRequest store caCert privKey req now nextUp =
 
     singleResponses = map evalSingleReq req.requestList
     responderId = ResponderByName caCert.tbsCertificate.subject
-    basicResp = buildBasicResponse privKey responderId now singleResponses [] (Just [caCert])
+    -- RFC 6960 Section 4.4.1: echo the request nonce (id-pkix-ocsp-nonce) so clients
+    -- can bind the response to their request and reject replays.
+    nonceExts = filter (\ext -> ext.oid == OID [ 1, 3, 6, 1, 5, 5, 7, 48, 1, 2 ]) req.requestExtensions
+    basicResp = buildBasicResponse privKey responderId now singleResponses nonceExts (Just [caCert])
   in
     OCSPResponseBasic OCSPSuccessful (Just basicResp)
