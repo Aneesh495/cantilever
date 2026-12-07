@@ -26,7 +26,7 @@ import Cantilever.Core.Crypto.Key (KeyPair, generateKeyPair, KeyAlgorithm(..))
 import Cantilever.Core.Crypto.Signature (SignatureAlgorithm(..))
 import Cantilever.Core.Revocation.CRL (encodeCRLToDER)
 import Cantilever.Core.Revocation.OCSP (encodeOCSPResponseDER, parseOCSPRequestDER)
-import Cantilever.Core.Revocation.Store (RevocationStore, emptyRevocationStore, generateCRLFromStore, processOCSPRequest)
+import Cantilever.Core.Revocation.Store (RevocationStore, emptyRevocationStore, generateCurrentCRL, processOCSPRequest)
 import Cantilever.Core.X509.Name (DistinguishedName(..), commonName, country, organization)
 import Cantilever.Core.X509.Validity (formatTimeValue, nowEpochSeconds, validityFromSeconds)
 import Cantilever.Server.HTTP (HttpRequest, HttpResponse, defaultResponse, derResponse, jsonResponse, pemResponse, problemResponse, textResponse)
@@ -152,14 +152,14 @@ dispatchRequest state req = do
     "GET", "/crl/root.crl" ->
       do
         nowSec <- nowEpochSeconds
-        let crl = generateCRLFromStore state.revocationStore state.chain.rootCA.certificate.tbsCertificate.subject (formatTimeValue nowSec) Nothing (BigInt.fromInt 1) state.chain.rootCA.keyPair.privateKey RsaSha256
+        let crl = generateCurrentCRL state.revocationStore state.chain.rootCA.certificate.tbsCertificate.subject nowSec state.chain.rootCA.keyPair.privateKey RsaSha256
             der = encodeCRLToDER crl
         pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
 
     "GET", "/crl/intermediate.crl" ->
       do
         nowSec <- nowEpochSeconds
-        let crl = generateCRLFromStore state.revocationStore state.chain.intermediateCA.certificate.tbsCertificate.subject (formatTimeValue nowSec) Nothing (BigInt.fromInt 1) state.chain.intermediateCA.keyPair.privateKey RsaSha256
+        let crl = generateCurrentCRL state.revocationStore state.chain.intermediateCA.certificate.tbsCertificate.subject nowSec state.chain.intermediateCA.keyPair.privateKey RsaSha256
             der = encodeCRLToDER crl
         pure { state: recordReq state method path 200, response: derResponse 200 "application/pkix-crl" der }
 
