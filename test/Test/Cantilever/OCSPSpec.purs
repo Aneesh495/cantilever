@@ -26,6 +26,7 @@ runOCSPTests = runTestSuite "RFC 6960 OCSP Responder" do
   testParseStandardRequest
   testResponseTimesAndStatus
   testRevokedReasonSurvivesEncoding
+  testNonceEchoed
 
 sq :: Array ASN1 -> ASN1
 sq xs = ASN1 (makeUniversalTag 16 Constructed) (ASN1Sequence xs)
@@ -133,3 +134,23 @@ testRevokedReasonSurvivesEncoding = do
           assert "Signed ResponseData carries revocationReason keyCompromise" (containsBytes reasonBytes signed)
           assert "Encoded BasicOCSPResponse embeds the signed ResponseData verbatim" (containsBytes signed basicDer)
         _ -> assert "Revoked lookup yields a BasicOCSPResponse" false
+
+-- | RFC 6960 Section 4.4.1: the request nonce must come back in responseExtensions.
+testNonceEchoed :: Effect Unit
+testNonceEchoed = do
+  state <- initServerState
+  let nonceExtDer = encodeDER (sq [ ASN1 (makeUniversalTag 6 Primitive) (ASN1OID [ 1, 3, 6, 1, 5, 5, 7, 48, 1, 2 ]), ASN1 (makeUniversalTag 4 Primitive) (ASN1OctetString [ 4, 2, 0xAB, 0xCD ]) ])
+  case parseOCSPRequestDER (standardRequest false 99) of
+    Left err -> assert ("Standard OCSP request parses: " <> err) false
+    Right req -> do
+      assertEq "Request nonce extension is parsed" 1 (length req.requestExtensions)
+      let resp = processOCSPRequest emptyRevocationStore state.chain.intermediateCA.certificate state.chain.intermediateCA.keyPair.privateKey req (formatTimeValue 1765100000) Nothing
+      case resp of
+        OCSPResponseBasic _ (Just basic) -> do
+          assertEq "Response carries one extension" 1 (length basic.tbsResponseData.responseExtensions)
+          assert "Signed ResponseData echoes the request nonce" (containsBytes nonceExtDer basic.tbsResponseData.rawDer)
+          assert "Encoded response carries the nonce" (containsBytes nonceExtDer (encodeOCSPResponseDER resp))
+        _ -> assert "Lookup yields a BasicOCSPResponse" false
+  case parseOCSPRequestDER (standardRequest true 7) of
+    Right req -> assertEq "Versioned request also yields its nonce extension" 1 (length req.requestExtensions)
+    Left err -> assert ("Versioned OCSP request parses: " <> err) false
