@@ -13,6 +13,8 @@ module Cantilever.Core.Revocation.Store
   , isRevoked
   , allRevocations
   , generateCRLFromStore
+  , crlValiditySeconds
+  , generateCurrentCRL
   , processOCSPRequest
   ) where
 
@@ -22,6 +24,7 @@ import Cantilever.Core.ASN1.DER (decodeDER)
 import Cantilever.Core.ASN1.OID (OID(..))
 import Cantilever.Core.ASN1.Types (ASN1(..), ASN1Value(..))
 import Cantilever.Core.Crypto.BigInt (BigInt, toString)
+import Cantilever.Core.Crypto.BigInt as BigInt
 import Cantilever.Core.Crypto.Key (PrivateKey)
 import Cantilever.Core.Crypto.Signature (SignatureAlgorithm)
 import Cantilever.Core.Revocation.CRL
@@ -49,7 +52,7 @@ import Cantilever.Core.Revocation.Types
 import Cantilever.Core.X509.Extensions (ExtensionValue(..))
 import Cantilever.Core.X509.Name (DistinguishedName)
 import Cantilever.Core.X509.Types (Certificate)
-import Cantilever.Core.X509.Validity (TimeValue)
+import Cantilever.Core.X509.Validity (TimeValue, formatTimeValue)
 import Data.Array (filter, findMap, fromFoldable)
 import Data.Map (Map)
 import Data.Map as Map
@@ -138,6 +141,24 @@ generateCRLFromStore store issuer thisUp nextUp crlNum privKey sigAlg =
     tbs = buildTBSCertList cfg { algorithm: OID [1, 2, 840, 113549, 1, 1, 11], parameters: Nothing }
   in
     signCRL privKey tbs sigAlg
+
+-- | How long an issued CRL stays current: nextUpdate is thisUpdate plus this many seconds (7 days).
+crlValiditySeconds :: Int
+crlValiditySeconds = 7 * 86400
+
+-- | Builds and signs the CRL to publish at epoch second `nowSec`.
+-- | RFC 5280 requires conforming issuers to set nextUpdate (5.1.2.5) and to use a
+-- | monotonically increasing cRLNumber (5.2.3), so thisUpdate is now, nextUpdate is
+-- | now + crlValiditySeconds, and the issuance second is the cRLNumber.
+generateCurrentCRL
+  :: RevocationStore
+  -> DistinguishedName
+  -> Int
+  -> PrivateKey
+  -> SignatureAlgorithm
+  -> CertificateList
+generateCurrentCRL store issuer nowSec privKey sigAlg =
+  generateCRLFromStore store issuer (formatTimeValue nowSec) (Just (formatTimeValue (nowSec + crlValiditySeconds))) (BigInt.fromInt nowSec) privKey sigAlg
 
 -- | Dispatches an OCSPRequest against the store and signs an OCSPResponse.
 processOCSPRequest
