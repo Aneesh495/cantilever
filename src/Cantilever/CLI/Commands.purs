@@ -13,7 +13,7 @@ import Prelude
 
 import Cantilever.CLI.Args (CLICommand(..), renderUsageHelp)
 import Cantilever.Core.ASN1.DER (decodeDER)
-import Cantilever.Core.ASN1.PEM (formatCertificatePEM, formatPrivateKeyPEM)
+import Cantilever.Core.ASN1.PEM (decodePEM, formatCertificatePEM, formatPrivateKeyPEM)
 import Cantilever.Core.ASN1.Printer (printASN1Tree)
 import Cantilever.Core.CA.Authority (initRootCA, issueIntermediateCA)
 import Cantilever.Core.CT.Merkle (computeRootHash)
@@ -32,7 +32,7 @@ import Cantilever.Core.X509.Parser (parseCertificatePEM)
 import Cantilever.Core.X509.Validity (formatTimeValue, nowEpochSeconds)
 import Cantilever.Server.HTTP (startHttpServer)
 import Cantilever.Server.Router (dispatchRequest, initServerState)
-import Data.Array (foldl, length, mapMaybe, range)
+import Data.Array (foldl, length, mapMaybe, null, range)
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Traversable (traverse)
@@ -45,6 +45,7 @@ foreign import writeFileSyncUtf8 :: String -> String -> Effect Unit
 foreign import fileExistsSync :: String -> Effect Boolean
 foreign import getHighResTimeMs :: Effect Number
 foreign import setExitCode :: Int -> Effect Unit
+foreign import pkcs8ToRsaSpkiImpl :: (forall a. a -> Maybe a) -> (forall a. Maybe a) -> Array Int -> Maybe (Array Int)
 
 -- | Logs an error line and marks the process as failed (exit status 1).
 fail :: String -> Effect Unit
@@ -174,7 +175,7 @@ executeCommand = case _ of
         log $ "Requested SANs:  " <> show sans
         unless sigValid (setExitCode 1)
 
-  CmdRevoke { caKey: _, caCert, serial, reason, outCrl } -> do
+  CmdRevoke { caKey, caCert, serial, reason, outCrl } -> do
     log $ "[REVOKE] Recording revocation for serial " <> BigInt.toString serial <> "..."
     caCertPem <- readFileSyncUtf8 caCert
     case parseCertificatePEM caCertPem of
@@ -185,12 +186,25 @@ executeCommand = case _ of
             store0 = emptyRevocationStore
             store1 = recordRevocation store0 serial nowTv reason
 
-        fakeKey <- generateKeyPair RSA2048
-        let crl = generateCRLFromStore store1 caCertificate.tbsCertificate.subject nowTv Nothing (BigInt.fromInt 1) fakeKey.privateKey RsaSha256
-            crlPem = encodeCRLToPEM crl
-
-        writeFileSyncUtf8 outCrl crlPem
-        log $ "[SUCCESS] Issued signed CRL with revocation at " <> outCrl
+        -- The CRL must be signed by the CA named in --ca-cert, so load --ca-key
+        -- and refuse to sign if it is not that certificate's key.
+        caKeyPem <- readFileSyncUtf8 caKey
+        case decodePEM caKeyPem of
+          Just { label: "PRIVATE KEY", bytes: pkcs8 } ->
+            case pkcs8ToRsaSpkiImpl Just Nothing pkcs8 of
+              Nothing -> fail "[ERROR] --ca-key must be an unencrypted PKCS#8 RSA private key"
+              Just spki
+                | spki /= caCertificate.tbsCertificate.subjectPublicKeyInfo.rawDer ->
+                    fail "[ERROR] --ca-key does not match the public key in --ca-cert"
+                | otherwise -> do
+                    let caPrivateKey = { algorithm: RSA2048, rawPkcs8: pkcs8 }
+                        crl = generateCRLFromStore store1 caCertificate.tbsCertificate.subject nowTv Nothing (BigInt.fromInt 1) caPrivateKey RsaSha256
+                    if null crl.signatureValue then
+                      fail "[ERROR] Failed to sign CRL with --ca-key"
+                    else do
+                      writeFileSyncUtf8 outCrl (encodeCRLToPEM crl)
+                      log $ "[SUCCESS] Issued signed CRL with revocation at " <> outCrl
+          _ -> fail "[ERROR] --ca-key must be a PEM \"PRIVATE KEY\" (PKCS#8) file"
 
   CmdBenchmark { iterations } -> do
     log "================================================================================"
