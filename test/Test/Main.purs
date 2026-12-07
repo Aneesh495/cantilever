@@ -13,6 +13,7 @@ import Test.Cantilever.ACMESpec (runACMETests)
 import Test.Cantilever.ASN1Spec (runASN1Tests)
 import Test.Cantilever.CTSpec (runCTTests)
 import Test.Cantilever.CryptoSpec (runCryptoTests)
+import Test.Cantilever.OCSPSpec (runOCSPTests)
 import Test.Cantilever.PathValidationSpec (runPathValidationTests)
 import Test.Cantilever.RevocationSpec (runRevocationTests)
 import Test.Cantilever.X509Spec (runX509Tests)
@@ -30,6 +31,7 @@ main = do
   runACMETests
   runCTTests
   runRevocationTests
+  runOCSPTests
 
   log "\n================================================================================"
   log "  ALL TEST SUITES PASSED (100% SUCCESS)"
