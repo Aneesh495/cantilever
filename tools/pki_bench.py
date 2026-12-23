@@ -79,7 +79,7 @@ def main():
     except Exception as e:
         print(f"    [!] PKI daemon not reachable at {base_url}: {e}")
         print("    (Start the daemon using './bin/cantilever.js server' before benchmarking)")
-        return 0
+        return 1
 
     benchmarks = [
         ("Directory Discovery", f"{base_url}/directory", "GET", 300, 16),
@@ -87,17 +87,21 @@ def main():
         ("Prometheus Telemetry", f"{base_url}/metrics", "GET", 300, 16)
     ]
 
+    failed = False
     for name, url, method, req_count, workers in benchmarks:
         print(f"\n[*] Benchmarking {name} ({req_count} requests, concurrency={workers})...")
         t0 = time.perf_counter()
         latencies = benchmark_endpoint(url, method=method, total_requests=req_count, concurrency=workers)
         t1 = time.perf_counter()
         summarize_latencies(latencies, t1 - t0)
+        if len(latencies) != req_count:
+            failed = True
+            print(f"    {req_count - len(latencies)} failed out of {req_count} requests")
 
     print("\n" + "=" * 80)
-    print("  All benchmark suites completed.")
+    print("  Benchmark suites failed." if failed else "  All benchmark suites completed.")
     print("=" * 80)
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
