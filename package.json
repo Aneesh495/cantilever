@@ -10,6 +10,7 @@
   "scripts": {
     "build": "spago build",
     "test": "spago test",
+    "test:bench": "python3 tools/test_pki_bench.py",
     "test:cli": "spago build && node --test test/cli/*.test.mjs",
     "bundle": "spago bundle --module Cantilever.Main --outfile dist/cantilever.js --platform node",
     "start": "node bin/cantilever.js server start",
